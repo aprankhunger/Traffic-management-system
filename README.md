@@ -21,6 +21,13 @@ Open **http://127.0.0.1:5000**. If the dependencies are already installed in you
 3. Each street drains **three cars per simulated minute**, independently. **Pause** freezes time (you can still edit), **+1 min** advances one step, **Clear** removes only the chosen street's added cars, and **Clear all** leaves background traffic, fleet and clock intact. Queue badges show the exact number of added cars; the before/after times in the list show each street's predicted travel time without/with its queue. These are two-way streets with shared capacity, not separate directional lanes.
 4. Under **Fleet & traffic settings** you can dispatch simulated drivers, choose a different time of day, or reset the run. Use **Run comparison** for an independent 40-vehicle experiment starting with *no* added buildup. Download the source CSVs from **How the model works**.
 
+## Follow one car
+
+1. Choose **From** and **To** and click **Send one car**. The numbered car takes the quickest predicted route at departure; the blue line continues to show advice for the *next* driver. **Play** moves the cars, or use **+1 min** to step while paused.
+2. Add a jam on the first car's route and send a second car. Their **Car trips** entries show their individual routes and predictions. Each stays on its own assigned path.
+3. Use **Clear jam** next to a street or **Clear all jams** at any time. These remove only manually added cars, not background traffic or vehicles in transit. Clearing does not advance the clock or restart a trip. A car already on a road keeps its scheduled exit time; new road entries see the cleared traffic.
+4. On arrival, compare the departure prediction with the actual simulated duration. The app keeps the last 10 arrival receipts. Bulk dispatch is still available under **Fleet & traffic settings** and does not create individual car markers.
+
 ## Dataset
 
 Four generated files live in `data/`:

@@ -58,6 +58,8 @@ def create_app(model=None):
                     simulation.clear_traffic(road_id)
             elif action == 'clear_buildup':
                 simulation.clear_traffic()
+            elif action == 'send_car':
+                simulation.send_car(origin, dest)
             elif action == 'dispatch':
                 count = payload.get('count', 1)
                 if type(count) is not int or not 1 <= count <= 40:

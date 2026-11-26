@@ -73,14 +73,14 @@ function drawQueues(s) {
     if (!row) {
       row = document.createElement('div'); row.id=`jam-${id}`; row.className='jamitem'; row.dataset.road=id;
       const desc=document.createElement('div'), heading=document.createElement('strong'), details=document.createElement('small');
-      const clear=document.createElement('button'); clear.type='button'; clear.className='minor'; clear.textContent='Clear';
+      const clear=document.createElement('button'); clear.type='button'; clear.className='minor'; clear.textContent='Clear jam';
       clear.setAttribute('aria-label',`Clear added traffic on ${street.name}`); clear.onclick=()=>act('clear_buildup',{road:id});
       desc.append(heading,details); row.append(desc,clear); list.append(row);
     }
     row.querySelector('strong').textContent=`${street.name} · +${jam.cars} cars`;
     row.querySelector('small').textContent=`Road ETA: ${fmt(jam.road_clear)} min normally → ${fmt(s.roads[id].eta)} min now`;
   }
-  $('clearjam').hidden = !entries.length;
+  $('clearjam').disabled = !entries.length;
   $('jamstatus').textContent = entries.length ? `Active streets: ${entries.length}` : 'No added traffic';
 }
 function drawAdvice(s, best) {
@@ -99,8 +99,37 @@ function drawAdvice(s, best) {
     ? `Your usual route via ${usual.roads.map(id => roads.get(id).name).join(' → ')} now takes ${fmt(advice.usual_now)} min. The blue route saves ${fmt(advice.saving)} min.`
     : `This is still the quickest route. ${best.roads.some(id => id in s.jams) ? 'Even with the extra traffic, switching would not save time.' : 'The added traffic is on other streets.'}`;
 }
+function drawTrips(trips) {
+  const layer = $('tripmarkers'), list = $('triplist'), rows = document.createDocumentFragment();
+  layer.replaceChildren();
+  if (!trips.length) { list.textContent = 'Send a car, then press Play or +1 min to follow its numbered marker.'; return; }
+  const stacks = new Map();
+  for (const trip of trips) {
+    const arrived = trip.actual !== null, road = roads.get(trip.roads[trip.leg]);
+    if (!arrived) {
+      const line = marks.get(road.id).line;
+      const forward = trip.nodes[trip.leg] === road.a;
+      const p = line.getPointAtLength(line.getTotalLength() * (forward ? trip.progress : 1 - trip.progress));
+      const key = `${Math.round(p.x)},${Math.round(p.y)}`, stack = stacks.get(key) || 0;
+      stacks.set(key, stack+1);
+      const group = svg('g', {class:'tripbadge', transform:`translate(${p.x} ${p.y})`});
+      // Offset labels for cars departing the same junction in the same minute.
+      const dx=stack ? (stack%2 ? 1 : -1)*Math.ceil(stack/2)*25 : 0;
+      const width=12+String(trip.id).length*8;
+      const label=svg('text', {x:dx,y:5,'text-anchor':'middle'}); label.textContent=trip.id;
+      group.append(svg('rect',{x:dx-width/2,y:-9,width,height:18,rx:6}),label); layer.append(group);
+    }
+    const row=document.createElement('p'), heading=document.createElement('strong'), detail=document.createElement('small');
+    heading.textContent=`Car ${trip.id} · ${arrived ? `Arrived at ${name(trip.nodes.at(-1))}` : `On ${road.name} toward ${name(trip.nodes[trip.leg+1])}`}`;
+    const times = `Predicted ${fmt(trip.predicted)} min${arrived ? ` · Actual ${fmt(trip.actual)} min` : ' at departure'}`;
+    detail.textContent=`${times} · ${trip.roads.map(r=>roads.get(r).name).join(' → ')}`;
+    row.append(heading,detail); rows.append(row);
+  }
+  list.replaceChildren(rows);
+}
 function draw(s, query) {
   state = s;
+  drawTrips(s.trips);
   const best = s.routes[0], shortest = s.routes.reduce((min,p) => p.km < min.km ? p : min);
   const minute = s.minute % 1440;
   $('clock').textContent = `${String(Math.floor(minute/60)).padStart(2,'0')}:${String(minute%60).padStart(2,'0')}`;
@@ -165,6 +194,7 @@ async function init() {
   addOptions('period',data.periods.map(p=>[p,p]));addOptions('vehicle',data.vehicles.map(v=>[v,v[0].toUpperCase()+v.slice(1)]));
   addOptions('jamroad', data.roads.map(r => [r.id, r.name]));
   $('jamroad').value='R04';
+  $('sendcar').onclick = () => act('send_car');
   $('jam').onclick = () => act('buildup', {road:$('jamroad').value});
   $('clearjam').onclick = () => act('clear_buildup');
   for (const button of document.querySelectorAll('[data-add]')) button.onclick = () => {

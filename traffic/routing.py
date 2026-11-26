@@ -2,10 +2,29 @@
 import heapq
 import itertools
 import json
-from collections import Counter
+from collections import Counter, deque
+from dataclasses import dataclass
 
 from .data import PERIODS, TYPES, background, pcu, traversal_minutes
-from .network import ROADS, routes
+from .network import ROADS, Route, routes
+
+
+@dataclass
+class CarTrip:
+    id: int
+    path: Route
+    predicted: float
+    departure: float
+    leg: int = 0
+    entered: float = 0.
+    due: float = 0.
+    arrived: float | None = None
+
+    def view(self, now):
+        return {'id': self.id, 'nodes': self.path.nodes, 'roads': self.path.roads,
+                'predicted': round(self.predicted, 3), 'leg': self.leg,
+                'progress': 1. if self.arrived is not None else (now - self.entered) / (self.due - self.entered),
+                'actual': None if self.arrived is None else round(self.arrived - self.departure, 3)}
 
 
 def with_vehicle(counts, vehicle):
@@ -19,7 +38,10 @@ class Simulation:
         self.now = PERIODS[period]
         self.occupied = {r: [0] * len(TYPES) for r in ROADS}
         self.committed = {r: [0] * len(TYPES) for r in ROADS}
-        self.events = []  # exit time, tie breaker, path, leg, vehicle, departure
+        self.trip_ids = itertools.count(1)
+        self.trips = {}
+        self.receipts = deque(maxlen=10)
+        self.events = []  # exit time, tie breaker, path, leg, vehicle, departure, optional trip
         self.serial = itertools.count()
         self.sent = self.finished = 0
         self.total_time = self.total_delay = 0.
@@ -58,12 +80,21 @@ class Simulation:
         options = [(p, sum(costs[r] for r in p.roads)) for p in routes(origin, destination)]
         return sorted(options, key=lambda pair: (pair[1], pair[0].km, pair[0].id)), counts, costs
 
-    def _enter(self, path, leg, kind, departure):
+    def _enter(self, path, leg, kind, departure, trip):
         r = ROADS[path.roads[leg]]
         self.occupied[r.id][kind] += 1
         # Actual journey timing uses only vehicles physically on this road at entry.
-        duration = traversal_minutes(r, self._counts(r, self.occupied))
-        heapq.heappush(self.events, (self.now + duration, next(self.serial), path, leg, kind, departure))
+        due = self.now + traversal_minutes(r, self._counts(r, self.occupied))
+        if trip is not None:
+            trip.leg, trip.entered, trip.due = leg, self.now, due
+        heapq.heappush(self.events, (due, next(self.serial), path, leg, kind, departure, trip))
+
+    def send_car(self, origin, destination):
+        path, predicted = self.estimate(origin, destination, 'car')[0][0]
+        trip = CarTrip(next(self.trip_ids), path, predicted, self.now)
+        self.trips[trip.id] = trip
+        self._depart(path, 'car', trip)
+        return trip
 
     def dispatch(self, origin, destination, vehicle='car', policy='adaptive'):
         if policy == 'adaptive':
@@ -72,25 +103,31 @@ class Simulation:
             path = routes(origin, destination)[0]
         else:
             raise ValueError('Unknown routing policy')
+        self._depart(path, vehicle)
+        return path
+
+    def _depart(self, path, vehicle, trip=None):
         kind = TYPES.index(vehicle)
         for r in path.roads:
             self.committed[r][kind] += 1
         self.sent += 1
-        self._enter(path, 0, kind, self.now)
-        return path
+        self._enter(path, 0, kind, self.now, trip)
 
     def advance(self, minutes):
         if minutes < 0:
             raise ValueError('Simulation time cannot run backwards')
         end = self.now + minutes
         while self.events and self.events[0][0] <= end:
-            self.now, _, path, leg, kind, departure = heapq.heappop(self.events)
+            self.now, _, path, leg, kind, departure, trip = heapq.heappop(self.events)
             r = path.roads[leg]
             self.occupied[r][kind] -= 1
             self.committed[r][kind] -= 1
             if leg + 1 < len(path.roads):
-                self._enter(path, leg + 1, kind, departure)
+                self._enter(path, leg + 1, kind, departure, trip)
             else:
+                if trip is not None:
+                    trip.arrived = self.now
+                    self.receipts.appendleft(self.trips.pop(trip.id))
                 self.finished += 1
                 self.total_time += self.now - departure
                 self.total_delay += self.now - departure - path.free_min
@@ -109,6 +146,7 @@ class Simulation:
             advice = {'usual': usual.id, 'usual_clear': round(usual_clear, 3), 'usual_now': round(usual_now, 3),
                       'saving': round(usual_now - options[0][1], 3)}
         return {
+            'trips': [trip.view(self.now) for trip in itertools.chain(reversed(self.trips.values()), self.receipts)],
             'jams': jams, 'advice': advice, 'minute': int(self.now), 'period': self.period, 'sent': self.sent, 'finished': self.finished,
             'routes': [{'id': p.id, 'nodes': p.nodes, 'roads': p.roads, 'km': round(p.km, 2),
                         'eta': round(cost, 3), 'delay': round(cost - p.free_min, 3)} for p, cost in options],

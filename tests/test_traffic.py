@@ -165,6 +165,54 @@ class TrafficLabTests(unittest.TestCase):
         self.assertEqual(tick['minute'], cleared['minute'])
         self.assertFalse(post(action='clear_buildup').json['jams'])
 
+    def test_individual_cars_keep_routes_and_predictions_after_clear(self):
+        sim = Simulation(self.model)
+        prediction = sim.view('W', 'E', 'car')['routes'][0]
+        first = sim.send_car('W', 'E')
+        self.assertEqual(round(first.predicted, 3), prediction['eta'])
+        self.assertEqual(first.path.id, prediction['id'])
+        sim.advance(1)
+        self.assertTrue(0 < first.view(sim.now)['progress'] < 1)
+        sim.add_traffic(first.path.roads[0])
+        sim.add_traffic('R07')
+        second = sim.send_car('W', 'E')
+        self.assertNotEqual(first.path, second.path)
+        def snapshot(): return sim.view('E', 'W', 'truck')['trips']
+        before = snapshot()
+        sim.clear_traffic('R07')
+        sim.clear_traffic()
+        self.assertEqual(before, snapshot())
+        sim.advance(30)
+        self.assertEqual(sim.finished, 2)
+        self.assertEqual(set(sim.trips), set())
+        self.assertEqual({v['id'] for v in snapshot()}, {first.id, second.id})
+        self.assertAlmostEqual(sum(v['actual'] for v in snapshot()), sim.total_time, places=2)
+        self.assertTrue(all(v['progress'] == 1 for v in snapshot()))
+
+    def test_reverse_trip_api_and_fleet_isolation(self):
+        client = create_app(self.model).test_client()
+        def post(action, **kwargs):
+            return client.post('/api/simulation', json=dict(action=action, origin='E', destination='W', vehicle='bus', **kwargs)).json
+        s = post('send_car', count=20)
+        self.assertEqual((s['sent'], len(s['trips'])), (1, 1))
+        car = s['trips'][0]
+        self.assertEqual((car['nodes'][0], car['nodes'][-1]), ('E', 'W'))
+        self.assertEqual(car['progress'], 0)
+        self.assertEqual(ROADS[car['roads'][0]].b, 'E')
+        # The send-one action always adds one passenger car, not the fleet vehicle type.
+        plain = Simulation(self.model).view('E','W','bus')['roads'][car['roads'][0]]['counts']
+        self.assertEqual(s['roads'][car['roads'][0]]['counts'], [plain[0]+1, *plain[1:]])
+        self.assertEqual(len(post('dispatch', count=3)['trips']), 1)
+        self.assertGreater(post('advance')['trips'][0]['progress'], 0)
+        self.assertFalse(post('reset')['trips'])
+
+    def test_bounded_arrival_receipts(self):
+        sim = Simulation(self.model)
+        for _ in range(12):
+            sim.send_car('W', 'M')
+            sim.advance(15)
+        self.assertEqual([r.id for r in sim.receipts], list(range(12, 2, -1)))
+
     def test_fair_comparison(self):
         result = compare(self.model)
         self.assertEqual(result, compare(self.model))
