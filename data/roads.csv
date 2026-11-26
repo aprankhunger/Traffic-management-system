@@ -1,0 +1,12 @@
+id,name,from,to,class,km,speed_kph,capacity_pcu
+R01,Station Rise,W,N,main,1.45,48,44
+R02,North Avenue,N,H,main,2.25,55,55
+R03,Dock Road,H,E,main,1.55,48,44
+R04,Market Lane,W,M,shortcut,1.54,40,15
+R05,Foundry Cut,M,E,shortcut,1.42,40,14
+R06,South Quay,W,S,bypass,1.8,55,52
+R07,Riverside Drive,S,P,bypass,2.65,65,62
+R08,Orchard Way,P,E,bypass,1.93,58,50
+R09,Clocktower Street,N,M,local,1.17,32,20
+R10,Garden Walk,M,P,local,1.25,32,20
+R11,Mill Street,M,S,local,1.34,32,22

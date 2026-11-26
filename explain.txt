@@ -1,0 +1,84 @@
+1. How to run the project
+
+  First, try opening http://127.0.0.1:5000. If the traffic map appears, the app is already running.
+
+  Otherwise, open PowerShell and run these commands for first-time setup:
+
+  cd "D:\AIML Project"
+  py -m venv .venv
+  .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+  .\.venv\Scripts\python.exe app.py
+
+  Then open http://127.0.0.1:5000 in your browser. Keep PowerShell open while using the app. Press Ctrl+C to  
+  stop it.
+
+  Next time, you only need these two commands:
+
+  cd "D:\AIML Project"
+  .\.venv\Scripts\python.exe app.py
+
+  2. Which dataset files are we using?
+
+  All four CSV files are in D:\AIML Project\data. They describe Alderwick, a fictional town. The traffic is   
+  simulated, not collected from live GPS.
+
+  ┌─────────────────────┬───────────────────────────────────────────────┬─────────────────────────────────┐   
+  │        File         │               What it contains                │         What it is for          │   
+  ├─────────────────────┼───────────────────────────────────────────────┼─────────────────────────────────┤   
+  │                     │ 9,240 observations: 35 days × 24 hours × 11   │                                 │   
+  │ traffic_history.csv │ roads. Each row includes the road, hour,      │ This is the file used to train  │   
+  │                     │ capacity, counts of cars, motorcycles, buses  │ and evaluate the ML model.      │   
+  │                     │ and trucks, and the observed travel time.     │                                 │   
+  ├─────────────────────┼───────────────────────────────────────────────┼─────────────────────────────────┤   
+  │                     │                                               │ Describes the places you can    │   
+  │ junctions.csv       │ 7 junctions, with names and map coordinates.  │ travel between, such as West    │   
+  │                     │                                               │ Station and East Docks.         │   
+  ├─────────────────────┼───────────────────────────────────────────────┼─────────────────────────────────┤   
+  │                     │ 11 two-way roads, with their endpoints,       │ Describes the connections,      │   
+  │ roads.csv           │ distance, speed, capacity and type.           │ including shortcuts, main roads │   
+  │                     │                                               │  and bypasses.                  │   
+  ├─────────────────────┼───────────────────────────────────────────────┼─────────────────────────────────┤   
+  │                     │                                               │ Lists the possible paths. These │   
+  │ routes.csv          │ 510 loop-free routes across all pairs of      │  are candidate routes, not      │   
+  │                     │ different junctions.                          │ labels telling the model which  │   
+  │                     │                                               │ route is best.                  │   
+  └─────────────────────┴───────────────────────────────────────────────┴─────────────────────────────────┘   
+
+  One useful distinction: the app reads traffic_history.csv to train the model. The other three CSVs are      
+  exports of the map defined in traffic/network.py. If you want to add a new road, change the network
+  definition there rather than editing roads.csv alone.
+
+  3. Which ML model are we using?
+
+  We use scikit-learn’s LinearRegression, trained at traffic/model.py:54. It trains automatically when you    
+  start the app.
+
+  - Input: How busy a road is relative to its capacity, the road type, and the hour. Vehicle types have       
+    different weights: a truck contributes more to road load than a motorcycle.
+  - What it learns: How much traffic slows a road down compared with driving on it freely. It uses both load  
+    and load squared, so adding 10 cars to an already crowded shortcut can have a bigger effect than adding 10
+    cars to an empty road.
+  - Output: A predicted travel time in minutes for that road.
+
+  We train on the first 28 days and test on the last 7 days. On this synthetic dataset, the model’s average   
+  absolute error is 0.06 minutes per road, compared with 0.33 minutes if we ignore traffic. That measures     
+  performance in the simulator, not on real streets.
+
+  4. How to see it working
+
+  For a demonstration, leave the clock paused at first. That way, you change one thing at a time and can see  
+  exactly why the advice changes.
+
+  1. Choose West Station → East Docks. With no added traffic, the blue route uses Market Lane → Foundry Cut,  
+     about 4.8 minutes.
+  2. Click + Market Lane. This adds 24 cars to the shortcut. The original route now takes about 11.2 minutes, 
+     while the route through North Avenue takes 6.4 minutes. The planner switches the blue line because the   
+     longer road is now faster.
+  3. Click + North Avenue without clearing Market Lane. Now both roads have queues. The planner recalculates  
+     using both and recommends the quickest remaining option. You can see each street’s car count and
+     predicted time under Active streets.
+  4. Press Play, or use +1 min to advance one step. Each queue loses three cars per simulated minute. Watch   
+     for the moment the shortcut becomes worth taking again.
+
+  What to say when presenting it: “Clicking a road changes the traffic, not the model. The trained model      
+  predicts new travel times, and the planner uses those predictions to update the route.”
